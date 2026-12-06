@@ -15,7 +15,72 @@ It is a minimal local agent loop with:
 - transcript and memory persistence
 - bounded delegation
 
-The model backend is currently based on Ollama.
+The model backend defaults to a local Ollama model, and can also talk to any
+OpenAI-compatible provider with your own API key (see **Model Providers**).
+
+&nbsp;
+## Voice coding assistant
+
+The original goal of this project is a **voice conversation coding agent** — a
+pair-programming partner a developer talks to out loud. That front-end lives in
+`voice_agent.py` and `voice_io.py` on top of the same agent core:
+
+```bash
+python voice_agent.py                 # press Enter, speak a request (Korean by default)
+python voice_agent.py --hands-free    # always listening, no keyboard
+python voice_agent.py --input text    # type requests, hear the answers
+python voice_agent.py --lang en       # English conversation
+python voice_agent.py --tts none      # no spoken output
+```
+
+- **Speech in** — the microphone is recorded with simple loudness-based
+  start/stop detection and transcribed locally with
+  [faster-whisper](https://github.com/SYSTRAN/faster-whisper). Workspace file
+  names are fed to the recognizer as hints so `"리드미"` resolves to `README`.
+- **Speech out** — answers are split into a short spoken summary (`<say>...`)
+  and on-screen details (code, paths, diffs), spoken with the operating
+  system's own voices (Windows SAPI / macOS `say` / `espeak`). No cloud TTS.
+- **Safe by voice** — risky tools (file writes, shell commands) are read out and
+  confirmed by voice before they run.
+- **Voice commands** — say *stop, repeat, details, status, reset, help, exit*
+  (both Korean and English), or type the `/`-prefixed form.
+
+Voice input needs three extra packages; without them the agent falls back to
+typed input automatically:
+
+```bash
+pip install sounddevice numpy faster-whisper
+```
+
+&nbsp;
+## Model Providers
+
+Pick a backend with `--provider`. `ollama` runs fully local; every other
+provider is an official OpenAI-compatible endpoint you reach with **your own**
+API key (from its environment variable or `--api-key`):
+
+| Provider | Env var | Example default model |
+|---|---|---|
+| `ollama` (default) | — | `qwen3.5:4b` (local) |
+| `openrouter` | `OPENROUTER_API_KEY` | `deepseek/deepseek-chat` |
+| `deepseek` | `DEEPSEEK_API_KEY` | `deepseek-chat` |
+| `openai` | `OPENAI_API_KEY` | `gpt-4o-mini` |
+| `groq` | `GROQ_API_KEY` | `llama-3.3-70b-versatile` |
+| `together` | `TOGETHER_API_KEY` | `deepseek-ai/DeepSeek-V3` |
+| `mistral` | `MISTRAL_API_KEY` | `mistral-small-latest` |
+| `custom` | `MINI_AGENT_API_KEY` | `--base-url` to any local/remote server |
+
+```bash
+# A frontier cloud model for the hard turns, with local Ollama as a safety net:
+python voice_agent.py --provider openrouter --model deepseek/deepseek-chat --fallback ollama
+
+# A local OpenAI-compatible server (vLLM, LM Studio, llama.cpp, ...):
+python mini_coding_agent.py --provider custom --base-url http://127.0.0.1:8000/v1 --model my-model
+```
+
+`--fallback` takes a comma-separated list of providers to try, in order, when
+the primary one fails (missing key, network down, rate limit). In voice mode the
+agent says it is switching to the backup before it does.
 
 <a href="https://magazine.sebastianraschka.com/p/components-of-a-coding-agent">
   <img src="https://substack-post-media.s3.amazonaws.com/public/images/49b97718-57f4-4977-99c8-8ad5c4d32af3_1548x862.png" width="500px">
@@ -219,12 +284,18 @@ Important flags:
 
 - `--cwd`
   sets the workspace directory the agent should inspect and modify; default: `.`
+- `--provider`
+  model backend: `ollama` (local, default) or a cloud provider — see **Model Providers**
 - `--model`
-  selects the Ollama model name, such as `qwen3.5:4b`; default: `qwen3.5:4b`
+  model id for the chosen provider; default: that provider's own default model
+- `--api-key` / `--base-url`
+  API key for a cloud provider (else its env var), and an override for the provider URL
+- `--fallback`
+  comma-separated providers to try when the primary fails, e.g. `--fallback ollama`
 - `--host`
   points the agent at the Ollama server URL (usually not needed); default: `http://127.0.0.1:11434`
 - `--ollama-timeout`
-  controls how long the client waits for an Ollama response (usually not needed); default: `300` seconds
+  how long the client waits for any provider's response; default: `300` seconds
 - `--resume`
   resumes a saved session by id or uses `latest`; default: start a new session
 - `--approval`

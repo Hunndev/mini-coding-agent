@@ -34,6 +34,9 @@ HELP_DETAILS = "\n".join(
 MAX_TOOL_OUTPUT = 4000
 MAX_HISTORY = 12000
 IGNORED_PATH_NAMES = {".git", ".mini-coding-agent", "__pycache__", ".pytest_cache", ".ruff_cache", ".venv", "venv"}
+# Read-only git subcommands the model may run without approval (git_info tool).
+SAFE_GIT_COMMANDS = {"status", "diff", "log", "show", "branch", "blame", "shortlog", "ls-files"}
+LANGUAGE_NAMES = {"ko": "Korean", "en": "English", "ja": "Japanese", "zh": "Chinese"}
 
 ##############################
 #### Six Agent Components ####
@@ -235,7 +238,21 @@ class MiniAgent:
         depth=0,
         max_depth=1,
         read_only=False,
+        voice_mode=False,
+        language=None,
+        approver=None,
+        on_event=None,
     ):
+        # voice_mode: the user speaks to the agent, so requests may contain
+        #   speech-recognition errors and final answers carry a <say> summary.
+        # approver: optional callable(name, args) -> bool replacing the stdin prompt
+        #   (the voice front-end uses it to ask "진행할까요?" out loud).
+        # on_event: optional callable(dict) notified about tool calls and answers,
+        #   so a front-end can show or narrate progress.
+        self.voice_mode = voice_mode
+        self.language = language
+        self.approver = approver
+        self.on_event = on_event
         self.model_client = model_client
         self.workspace = workspace
         self.root = Path(workspace.repo_root)
@@ -317,6 +334,12 @@ class MiniAgent:
                 "description": "Replace one exact text block in a file.",
                 "run": self.tool_patch_file,
             },
+            "git_info": {
+                "schema": {"command": "str='status'"},
+                "risky": False,
+                "description": "Run a read-only git command: " + ", ".join(sorted(SAFE_GIT_COMMANDS)) + " (e.g. 'diff --stat', 'log --oneline -5').",
+                "run": self.tool_git_info,
+            },
         }
         if self.depth < self.max_depth:
             tools["delegate"] = {
@@ -344,6 +367,7 @@ class MiniAgent:
                 '<tool name="write_file" path="binary_search.py"><content>def binary_search(nums, target):\n    return -1\n</content></tool>',
                 '<tool name="patch_file" path="binary_search.py"><old_text>return -1</old_text><new_text>return mid</new_text></tool>',
                 '<tool>{"name":"run_shell","args":{"command":"uv run --with pytest python -m pytest -q","timeout":20}}</tool>',
+                '<tool>{"name":"git_info","args":{"command":"diff --stat"}}</tool>',
                 "<final>Done.</final>",
             ]
         )
@@ -365,12 +389,30 @@ class MiniAgent:
             "- Do not repeat the same tool call with the same arguments if it did not help. Choose a different tool or return a final answer.",
             "- Required tool arguments must not be empty. Do not call read_file, write_file, patch_file, run_shell, or delegate with args={}.",
         ])
-        return "\n\n".join([
+        sections = [
             "You are Mini-Coding-Agent, a small local coding agent running through Ollama.",
             "Rules:\n" + rules,
+        ]
+        if self.voice_mode:
+            sections.append("Voice conversation:\n" + self.voice_rules())
+        sections.extend([
             "Tools:\n" + tool_text,
             "Valid response examples:\n" + examples,
             self.workspace.text(),
+        ])
+        return "\n\n".join(sections)
+
+    def voice_rules(self):
+        language = LANGUAGE_NAMES.get(self.language or "", self.language or "the user's language")
+        return "\n".join([
+            "- You are a pair-programming partner the developer talks to by voice. Requests come from speech recognition.",
+            "- Transcripts can contain recognition errors: file and symbol names may be spelled phonetically or in Hangul",
+            "  (e.g. '리드미' = README, '메인 파이' = main.py). Resolve them with list_files or search instead of guessing.",
+            "- If a spoken request is ambiguous, ask one short clarifying question in <final>.",
+            "- Every final answer must start with a short spoken summary inside <say>...</say>, then the details for the screen:",
+            "  <final><say>one or two short spoken sentences</say>details, code, file paths</final>",
+            f"- Write the <say> part in {language}, as natural speech: no code, no markdown, no long paths, under 40 words.",
+            f"- Write the details in {language} too; code, commands and identifiers stay as they are.",
         ])
 
     def memory_text(self):
@@ -442,6 +484,15 @@ class MiniAgent:
         note = f"{name}: {clip(str(result).replace(chr(10), ' '), 220)}"
         self.remember(memory["notes"], note, 5)
 
+    def emit(self, event_type, **data):
+        if self.on_event is None:
+            return
+        try:
+            self.on_event({"type": event_type, "depth": self.depth, **data})
+        except Exception:
+            # A broken display/narration hook must never break the agent loop.
+            pass
+
     def ask(self, user_message):
         memory = self.session["memory"]
         if not memory["task"]:
@@ -454,6 +505,7 @@ class MiniAgent:
 
         while tool_steps < self.max_steps and attempts < max_attempts:
             attempts += 1
+            self.emit("thinking", step=tool_steps + 1)
             raw = self.model_client.complete(self.prompt(user_message), self.max_new_tokens)
             kind, payload = self.parse(raw)
 
@@ -461,7 +513,9 @@ class MiniAgent:
                 tool_steps += 1
                 name = payload.get("name", "")
                 args = payload.get("args", {})
+                self.emit("tool_start", name=name, args=args)
                 result = self.run_tool(name, args)
+                self.emit("tool_end", name=name, args=args, result=result)
                 self.record(
                     {
                         "role": "tool",
@@ -475,12 +529,14 @@ class MiniAgent:
                 continue
 
             if kind == "retry":
+                self.emit("retry", notice=payload)
                 self.record({"role": "assistant", "content": payload, "created_at": now()})
                 continue
 
             final = (payload or raw).strip()
             self.record({"role": "assistant", "content": final, "created_at": now()})
             self.remember(memory["notes"], clip(final, 220), 5)
+            self.emit("final", content=final)
             return final
 
         if attempts >= max_attempts and tool_steps < self.max_steps:
@@ -530,6 +586,7 @@ class MiniAgent:
             "write_file": '<tool name="write_file" path="binary_search.py"><content>def binary_search(nums, target):\n    return -1\n</content></tool>',
             "patch_file": '<tool name="patch_file" path="binary_search.py"><old_text>return -1</old_text><new_text>return mid</new_text></tool>',
             "delegate": '<tool>{"name":"delegate","args":{"task":"inspect README.md","max_steps":3}}</tool>',
+            "git_info": '<tool>{"name":"git_info","args":{"command":"diff --stat"}}</tool>',
         }
         return examples.get(name, "")
 
@@ -591,6 +648,10 @@ class MiniAgent:
                 raise ValueError(f"old_text must occur exactly once, found {count}")
             return
 
+        if name == "git_info":
+            self.git_args(args.get("command", "status"))
+            return
+
         if name == "delegate":
             if self.depth >= self.max_depth:
                 raise ValueError("delegate depth exceeded")
@@ -606,6 +667,8 @@ class MiniAgent:
             return True
         if self.approval_policy == "never":
             return False
+        if self.approver is not None:
+            return bool(self.approver(name, args))
         try:
             answer = input(f"approve {name} {json.dumps(args, ensure_ascii=True)}? [y/N] ")
         except EOFError:
@@ -638,6 +701,10 @@ class MiniAgent:
             return "retry", MiniAgent.retry_notice()
         if "<final>" in raw:
             final = MiniAgent.extract(raw, "final").strip()
+            # Small models sometimes put the spoken summary before <final>; keep it.
+            say_start = raw.find("<say>")
+            if final and say_start != -1 and say_start < raw.find("<final>") and "<say>" not in final:
+                final = f"<say>{MiniAgent.extract(raw, 'say')}</say>\n{final}"
             if final:
                 return "final", final
             return "retry", MiniAgent.retry_notice("model returned an empty <final> answer")
@@ -841,6 +908,37 @@ class MiniAgent:
         path.write_text(text.replace(old_text, str(args["new_text"]), 1), encoding="utf-8")
         return f"patched {path.relative_to(self.root)}"
 
+    @staticmethod
+    def git_args(command):
+        parts = str(command or "status").split()
+        if parts and parts[0] == "git":
+            parts = parts[1:]
+        if not parts:
+            parts = ["status"]
+        if parts[0] not in SAFE_GIT_COMMANDS:
+            raise ValueError(f"git_info only allows: {', '.join(sorted(SAFE_GIT_COMMANDS))}")
+        # Options that write files or run external programs are not read-only.
+        for part in parts[1:]:
+            if part.startswith(("--output", "--ext-diff", "--textconv", "-o")):
+                raise ValueError(f"option not allowed in git_info: {part}")
+            if parts[0] == "branch" and not part.startswith(("--list", "-a", "-r", "-v", "--show-current", "--contains", "--merged", "--no-merged")):
+                raise ValueError("git_info branch only lists branches (use --list, -a, -r, -v, --show-current)")
+        return parts
+
+    def tool_git_info(self, args):
+        parts = self.git_args(args.get("command", "status"))
+        result = subprocess.run(
+            ["git", "--no-pager", *parts],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=20,
+        )
+        output = result.stdout.strip() or result.stderr.strip() or "(empty)"
+        return f"exit_code: {result.returncode}\n{output}"
+
     ###################################################
     #### 6) Delegation And Bounded Subagents ##########
     ###################################################
@@ -860,6 +958,8 @@ class MiniAgent:
             depth=self.depth + 1,
             max_depth=self.max_depth,
             read_only=True,
+            language=self.language,
+            on_event=self.on_event,
         )
         child.session["memory"]["task"] = task
         child.session["memory"]["notes"] = [clip(self.history_text(), 300)]
@@ -909,16 +1009,76 @@ def build_welcome(agent, model, host):
     return "\n".join([line, *rows, line])
 
 
-def build_agent(args):
-    workspace = WorkspaceContext.build(args.cwd)
-    store = SessionStore(Path(workspace.repo_root) / ".mini-coding-agent" / "sessions")
-    model = OllamaModelClient(
-        model=args.model,
-        host=args.host,
+def model_for(args, provider):
+    """The model id to use for a provider: explicit --model, else its default."""
+    from model_providers import PROVIDERS
+
+    if args.model:
+        return args.model
+    return PROVIDERS.get(provider, {}).get("default_model", "qwen3.5:4b")
+
+
+def build_one_client(args, provider, model=None):
+    """Build a single model client for one provider."""
+    from model_providers import PROVIDERS, OpenAICompatibleClient, resolve_key
+
+    spec = PROVIDERS.get(provider)
+    if spec is None:
+        raise RuntimeError(f"unknown provider '{provider}'; choose from {', '.join(PROVIDERS)}")
+    model = model or model_for(args, provider)
+    base_url = args.base_url or spec["base_url"]
+    if spec["kind"] == "ollama":
+        return OllamaModelClient(
+            model=model,
+            host=args.base_url or args.host,
+            temperature=args.temperature,
+            top_p=args.top_p,
+            timeout=args.ollama_timeout,
+        )
+    key = resolve_key(provider, args.api_key)
+    if spec.get("needs_key") and not key:
+        raise RuntimeError(
+            f"Provider '{provider}' needs an API key. "
+            f"Set {spec.get('env', 'the API key')} or pass --api-key."
+        )
+    return OpenAICompatibleClient(
+        model=model,
+        base_url=base_url,
+        api_key=key,
         temperature=args.temperature,
         top_p=args.top_p,
         timeout=args.ollama_timeout,
+        provider=provider,
     )
+
+
+def build_model_client(args, on_fallback=None):
+    """Build the primary client plus any --fallback providers as a ladder."""
+    from model_providers import FallbackModelClient
+
+    primary = build_one_client(args, args.provider)
+    fallbacks = [name.strip() for name in str(getattr(args, "fallback", "") or "").split(",") if name.strip()]
+    if not fallbacks:
+        return primary
+    clients = [primary]
+    for name in fallbacks:
+        if name == args.provider:
+            continue
+        try:
+            # A fallback uses the provider's own default model, not --model.
+            clients.append(build_one_client(args, name, model=None))
+        except RuntimeError:
+            # A fallback that cannot be built (e.g. no key) is skipped quietly.
+            continue
+    if len(clients) == 1:
+        return primary
+    return FallbackModelClient(clients, on_fallback=on_fallback)
+
+
+def build_agent(args, model_client=None, on_fallback=None, **agent_kwargs):
+    workspace = WorkspaceContext.build(args.cwd)
+    store = SessionStore(Path(workspace.repo_root) / ".mini-coding-agent" / "sessions")
+    model = model_client or build_model_client(args, on_fallback=on_fallback)
     session_id = args.resume
     if session_id == "latest":
         session_id = store.latest()
@@ -931,6 +1091,7 @@ def build_agent(args):
             approval_policy=args.approval,
             max_steps=args.max_steps,
             max_new_tokens=args.max_new_tokens,
+            **agent_kwargs,
         )
     return MiniAgent(
         model_client=model,
@@ -939,6 +1100,7 @@ def build_agent(args):
         approval_policy=args.approval,
         max_steps=args.max_steps,
         max_new_tokens=args.max_new_tokens,
+        **agent_kwargs,
     )
 
 
@@ -949,9 +1111,15 @@ def build_arg_parser():
     )
     parser.add_argument("prompt", nargs="*", help="Optional one-shot prompt.")
     parser.add_argument("--cwd", default=".", help="Workspace directory.")
-    parser.add_argument("--model", default="qwen3.5:4b", help="Ollama model name.")
+    parser.add_argument("--provider", default="ollama",
+                        help="Model backend: ollama (local), openrouter, deepseek, openai, groq, together, mistral, custom.")
+    parser.add_argument("--model", default=None, help="Model id for the provider (default: the provider's own default).")
+    parser.add_argument("--api-key", default=None, help="API key for a cloud provider (else its env var is used).")
+    parser.add_argument("--base-url", default=None, help="Override the provider base URL (e.g. a local OpenAI-compatible server).")
+    parser.add_argument("--fallback", default=None,
+                        help="Comma-separated providers to fall back to when the primary fails, e.g. 'ollama'.")
     parser.add_argument("--host", default="http://127.0.0.1:11434", help="Ollama server URL.")
-    parser.add_argument("--ollama-timeout", type=int, default=300, help="Ollama request timeout in seconds.")
+    parser.add_argument("--ollama-timeout", type=int, default=300, help="Request timeout in seconds (all providers).")
     parser.add_argument("--resume", default=None, help="Session id to resume or 'latest'.")
     parser.add_argument(
         "--approval",
@@ -968,9 +1136,14 @@ def build_arg_parser():
 
 def main(argv=None):
     args = build_arg_parser().parse_args(argv)
-    agent = build_agent(args)
+    try:
+        agent = build_agent(args)
+    except RuntimeError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
 
-    print(build_welcome(agent, model=args.model, host=args.host))
+    display_model = f"{args.provider}:{model_for(args, args.provider)}"
+    print(build_welcome(agent, model=display_model, host=args.base_url or args.host))
 
     if args.prompt:
         prompt = " ".join(args.prompt).strip()
