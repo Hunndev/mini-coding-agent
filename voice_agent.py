@@ -519,6 +519,8 @@ def build_voice_arg_parser():
     voice.add_argument("--stt-device", default="auto", help="Whisper device: auto, cpu or cuda.")
     voice.add_argument("--voice-rate", type=int, default=1, help="Speech rate (-10..10).")
     voice.add_argument("--silence-ms", type=int, default=900, help="Pause length that ends an utterance.")
+    voice.add_argument("--mic-device", default=None,
+                       help="Input device index or name substring (default: system default). List with: python -m sounddevice")
     voice.add_argument("--narrate", choices=("off", "brief", "full"), default="brief",
                        help="brief: say 'checking' when work starts; full: also announce each tool.")
     return parser
@@ -534,7 +536,10 @@ def build_listener(args, tts, messages):
     try:
         print(messages["loading_stt"].format(model=args.stt_model), flush=True)
         stt = WhisperSTT(model_size=args.stt_model, language=args.lang, device=args.stt_device)
-        recorder = MicrophoneRecorder(silence_ms=args.silence_ms)
+        mic = args.mic_device
+        if mic is not None and str(mic).isdigit():
+            mic = int(mic)
+        recorder = MicrophoneRecorder(silence_ms=args.silence_ms, device=mic)
         print(messages["calibrating"], flush=True)
         recorder.calibrate()
     except (VoiceUnavailable, Exception) as exc:

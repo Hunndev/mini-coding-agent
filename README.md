@@ -31,6 +31,8 @@ python voice_agent.py --hands-free    # always listening, no keyboard
 python voice_agent.py --input text    # type requests, hear the answers
 python voice_agent.py --lang en       # English conversation
 python voice_agent.py --tts none      # no spoken output
+python voice_agent.py --mic-device 2  # pick an input device (list: python -m sounddevice)
+./run_qwen4.sh voice                  # voice mode on local Qwen4-35B-A3B
 ```
 
 - **Speech in** — the microphone is recorded with simple loudness-based
@@ -42,6 +44,9 @@ python voice_agent.py --tts none      # no spoken output
   system's own voices (Windows SAPI / macOS `say` / `espeak`). No cloud TTS.
 - **Safe by voice** — risky tools (file writes, shell commands) are read out and
   confirmed by voice before they run.
+- **Mic timeout** — if the microphone does not open within 10 s (no permission,
+  or an unresponsive virtual/remote-desktop device), the agent falls back to
+  typed input instead of hanging.
 - **Voice commands** — say *stop, repeat, details, status, reset, help, exit*
   (both Korean and English), or type the `/`-prefixed form.
 
@@ -61,7 +66,7 @@ API key (from its environment variable or `--api-key`):
 
 | Provider | Env var | Example default model |
 |---|---|---|
-| `ollama` (default) | — | `qwen3.5:4b` (local) |
+| `ollama` (default) | — | `qwen4:35b-a3b` (local) |
 | `openrouter` | `OPENROUTER_API_KEY` | `deepseek/deepseek-chat` |
 | `deepseek` | `DEEPSEEK_API_KEY` | `deepseek-chat` |
 | `openai` | `OPENAI_API_KEY` | `gpt-4o-mini` |
@@ -114,6 +119,26 @@ This coding harness is organized around six practical building blocks:
    Scoped subtasks can be delegated to helper agents that inherit enough context to help (but operate within limits).
 
 &nbsp;
+## Quick start: local Qwen4-35B-A3B
+
+The default local model is **Qwen4-35B-A3B** (`qwen4:35b-a3b`, ~37 GB MoE with
+~3B active parameters per token). On macOS:
+
+```bash
+brew install ollama && brew services start ollama
+ollama pull qwen4:35b-a3b
+./run_qwen4.sh                      # interactive
+./run_qwen4.sh "README를 요약해줘"   # one-shot
+```
+
+`run_qwen4.sh` starts Ollama and pulls the model if needed, then forwards any
+other flag to `mini_coding_agent.py`. Defaults tuned for this model:
+`--num-ctx 16384`, `--keep-alive 30m`, `--max-new-tokens 2048`, and thinking
+disabled (`think: false`) so the agent receives `<tool>`/`<final>` directly.
+About 48 GB of unified memory is recommended. With less, Ollama splits the
+model between GPU and CPU, which still works but runs slower.
+
+&nbsp;
 ## Requirements
 
 You need:
@@ -157,7 +182,7 @@ Qwen 3.5 model library:
 
 - [ollama.com/library/qwen3.5](https://ollama.com/library/qwen3.5)
 
-The default in this project is `qwen3.5:4b`. If you have sufficient memory, it is worth trying a larger model such as `qwen3.5:9b` or another larger Qwen 3.5 variant. The agent just sends prompts to Ollama's `/api/generate` endpoint.
+The default in this project is `qwen4:35b-a3b`. On smaller machines, pass a lighter model with `--model`, for example `--model qwen3.5:4b`. The agent just sends prompts to Ollama's `/api/generate` endpoint.
 
 &nbsp;
 ## Project Setup
@@ -197,7 +222,7 @@ python mini_coding_agent.py
 
 By default it uses:
 
-- model: `qwen3.5:4b`
+- model: `qwen4:35b-a3b`
 - approval: `ask`
 
 For a concrete usage example, see [EXAMPLE.md](EXAMPLE.md).
@@ -303,7 +328,11 @@ Important flags:
 - `--max-steps`
   limits how many model and tool turns are allowed for one user request; default: `6`
 - `--max-new-tokens`
-  caps the model output length for each step; default: `512`
+  caps the model output length for each step; default: `2048`
+- `--num-ctx`
+  Ollama context window in tokens; default: `16384`
+- `--keep-alive`
+  how long Ollama keeps the model loaded between requests; default: `30m`
 - `--temperature`
   controls sampling randomness; default: `0.2`
 - `--top-p`

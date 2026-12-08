@@ -185,13 +185,40 @@ class MicrophoneRecorder:
         self.device = device
         self.noise_floor = None
 
-    def calibrate(self, seconds=0.6):
-        """Measure room noise so the speech threshold fits this microphone."""
+    def calibrate(self, seconds=0.6, timeout=10.0):
+        """Measure room noise so the speech threshold fits this microphone.
+
+        Opening the device runs in a helper thread with a deadline: a virtual
+        or remote-desktop microphone (or a pending macOS permission prompt) can
+        block CoreAudio indefinitely, and the caller should fall back to typed
+        input instead of hanging.
+        """
         import numpy as np
         import sounddevice as sd
 
-        audio = sd.rec(int(seconds * SAMPLE_RATE), samplerate=SAMPLE_RATE, channels=1, dtype="float32", device=self.device)
-        sd.wait()
+        result = {}
+
+        def capture():
+            try:
+                audio = sd.rec(int(seconds * SAMPLE_RATE), samplerate=SAMPLE_RATE, channels=1,
+                               dtype="float32", device=self.device)
+                sd.wait()
+                result["audio"] = audio
+            except Exception as exc:  # surfaced to the caller below
+                result["error"] = exc
+
+        worker = threading.Thread(target=capture, daemon=True)
+        worker.start()
+        worker.join(timeout)
+        if worker.is_alive():
+            raise VoiceUnavailable(
+                f"microphone did not respond within {timeout:.0f}s "
+                f"(device: {self.device if self.device is not None else 'default'}). "
+                "Check microphone permission for your terminal, or pick another input with --mic-device."
+            )
+        if "error" in result:
+            raise VoiceUnavailable(f"microphone error: {result['error']}") from result["error"]
+        audio = result["audio"]
         frames = [rms_of(audio[i:i + FRAME_SAMPLES, 0]) for i in range(0, len(audio) - FRAME_SAMPLES + 1, FRAME_SAMPLES)]
         # Use a low percentile: a cough during calibration should not deafen us.
         self.noise_floor = float(np.percentile(frames, 30)) if frames else 0.005

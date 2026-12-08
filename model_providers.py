@@ -23,7 +23,7 @@ PROVIDERS = {
     "ollama": {
         "kind": "ollama",
         "base_url": "http://127.0.0.1:11434",
-        "default_model": "qwen3.5:2b",
+        "default_model": "qwen4:35b-a3b",
         "needs_key": False,
     },
     "openrouter": {

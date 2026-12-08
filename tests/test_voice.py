@@ -176,3 +176,20 @@ def test_git_info_is_read_only(tmp_path):
     for bad in ("push", "commit -m x", "branch -D main", "diff --output=x.txt", "reset --hard"):
         result = agent.run_tool("git_info", {"command": bad})
         assert result.startswith("error: invalid arguments for git_info"), bad
+
+
+def test_calibrate_times_out_on_unresponsive_microphone(monkeypatch):
+    import threading
+
+    import pytest
+
+    sd = pytest.importorskip("sounddevice")
+    pytest.importorskip("numpy")
+    from voice_io import MicrophoneRecorder, VoiceUnavailable
+
+    never = threading.Event()
+    monkeypatch.setattr(sd, "rec", lambda *a, **k: never.wait(5))
+    recorder = MicrophoneRecorder()
+    with pytest.raises(VoiceUnavailable, match="did not respond"):
+        recorder.calibrate(timeout=0.2)
+    never.set()

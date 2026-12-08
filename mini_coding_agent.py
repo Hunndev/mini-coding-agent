@@ -34,6 +34,9 @@ HELP_DETAILS = "\n".join(
 MAX_TOOL_OUTPUT = 4000
 MAX_HISTORY = 12000
 IGNORED_PATH_NAMES = {".git", ".mini-coding-agent", "__pycache__", ".pytest_cache", ".ruff_cache", ".venv", "venv"}
+# Default local model: Qwen4-35B-A3B (MoE, ~3B active params) served by Ollama.
+DEFAULT_OLLAMA_MODEL = "qwen4:35b-a3b"
+
 # Read-only git subcommands the model may run without approval (git_info tool).
 SAFE_GIT_COMMANDS = {"status", "diff", "log", "show", "branch", "blame", "shortlog", "ls-files"}
 LANGUAGE_NAMES = {"ko": "Korean", "en": "English", "ja": "Japanese", "zh": "Chinese"}
@@ -180,12 +183,17 @@ class FakeModelClient:
 
 
 class OllamaModelClient:
-    def __init__(self, model, host, temperature, top_p, timeout):
+    def __init__(self, model, host, temperature, top_p, timeout, num_ctx=None, keep_alive=None):
         self.model = model
         self.host = host.rstrip("/")
         self.temperature = temperature
         self.top_p = top_p
         self.timeout = timeout
+        # Context window and how long Ollama keeps the model loaded. Large MoE
+        # models (e.g. qwen4:35b-a3b, ~37 GB) are slow to reload, and the
+        # agent prompt (workspace snapshot + transcript) outgrows small windows.
+        self.num_ctx = num_ctx
+        self.keep_alive = keep_alive
 
     def complete(self, prompt, max_new_tokens):
         payload = {
@@ -200,6 +208,10 @@ class OllamaModelClient:
                 "top_p": self.top_p,
             },
         }
+        if self.num_ctx:
+            payload["options"]["num_ctx"] = self.num_ctx
+        if self.keep_alive:
+            payload["keep_alive"] = self.keep_alive
         request = urllib.request.Request(
             self.host + "/api/generate",
             data=json.dumps(payload).encode("utf-8"),
@@ -1015,7 +1027,7 @@ def model_for(args, provider):
 
     if args.model:
         return args.model
-    return PROVIDERS.get(provider, {}).get("default_model", "qwen3.5:4b")
+    return PROVIDERS.get(provider, {}).get("default_model", DEFAULT_OLLAMA_MODEL)
 
 
 def build_one_client(args, provider, model=None):
@@ -1034,6 +1046,8 @@ def build_one_client(args, provider, model=None):
             temperature=args.temperature,
             top_p=args.top_p,
             timeout=args.ollama_timeout,
+            num_ctx=getattr(args, "num_ctx", None),
+            keep_alive=getattr(args, "keep_alive", None),
         )
     key = resolve_key(provider, args.api_key)
     if spec.get("needs_key") and not key:
@@ -1120,6 +1134,8 @@ def build_arg_parser():
                         help="Comma-separated providers to fall back to when the primary fails, e.g. 'ollama'.")
     parser.add_argument("--host", default="http://127.0.0.1:11434", help="Ollama server URL.")
     parser.add_argument("--ollama-timeout", type=int, default=300, help="Request timeout in seconds (all providers).")
+    parser.add_argument("--num-ctx", type=int, default=16384, help="Ollama context window in tokens (0 = Ollama's own default).")
+    parser.add_argument("--keep-alive", default="30m", help="How long Ollama keeps the model loaded between requests.")
     parser.add_argument("--resume", default=None, help="Session id to resume or 'latest'.")
     parser.add_argument(
         "--approval",
@@ -1128,7 +1144,7 @@ def build_arg_parser():
         help="Approval policy for risky tools; auto grants the model arbitrary command execution and file writes.",
     )
     parser.add_argument("--max-steps", type=int, default=6, help="Maximum tool/model iterations per request.")
-    parser.add_argument("--max-new-tokens", type=int, default=512, help="Maximum model output tokens per step.")
+    parser.add_argument("--max-new-tokens", type=int, default=2048, help="Maximum model output tokens per step.")
     parser.add_argument("--temperature", type=float, default=0.2, help="Sampling temperature sent to Ollama.")
     parser.add_argument("--top-p", type=float, default=0.9, help="Top-p sampling value sent to Ollama.")
     return parser

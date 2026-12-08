@@ -397,3 +397,38 @@ def test_ollama_client_posts_expected_payload():
     assert captured["body"]["raw"] is False
     assert captured["body"]["think"] is False
     assert captured["body"]["options"]["num_predict"] == 42
+
+
+def test_ollama_client_sends_num_ctx_and_keep_alive():
+    captured = {}
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def read(self):
+            return json.dumps({"response": "<final>ok</final>"}).encode("utf-8")
+
+    def fake_urlopen(request, timeout):
+        captured["body"] = json.loads(request.data.decode("utf-8"))
+        return FakeResponse()
+
+    client = OllamaModelClient(
+        model="qwen4:35b-a3b",
+        host="http://127.0.0.1:11434",
+        temperature=0.2,
+        top_p=0.9,
+        timeout=30,
+        num_ctx=16384,
+        keep_alive="30m",
+    )
+
+    with patch("urllib.request.urlopen", fake_urlopen):
+        client.complete("hello", 42)
+
+    assert captured["body"]["model"] == "qwen4:35b-a3b"
+    assert captured["body"]["options"]["num_ctx"] == 16384
+    assert captured["body"]["keep_alive"] == "30m"
