@@ -160,7 +160,7 @@ HELP_TEXT = "\n".join([
 #### Understanding speech ####
 ##############################
 COMMANDS = {
-    "stop": {"그만", "멈춰", "조용", "조용히", "스톱", "stop", "shutup", "quiet"},
+    "stop": {"그만", "그만해", "멈춰", "멈춰요", "조용", "조용히", "스톱", "스탑", "stop", "stopit", "shutup", "quiet"},
     "repeat": {"다시", "다시말", "다시말해", "뭐라고", "한번더", "다시한번", "repeat", "again", "sayagain"},
     "details": {"자세히", "자세히말", "자세히읽어", "전부읽어", "다읽어", "전체읽어", "details", "readall", "moredetail"},
     "memory": {"메모리", "기억", "상태", "뭐하고있었지", "지금뭐하고있어", "어디까지했지", "status", "memory"},

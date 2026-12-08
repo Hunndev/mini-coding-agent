@@ -10,6 +10,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from constitution import constitution_text, is_stop_command
+
 
 DOC_NAMES = ("AGENTS.md", "README.md", "pyproject.toml", "package.json")
 HELP_TEXT = "/help, /memory, /session, /reset, /exit"
@@ -34,6 +36,9 @@ HELP_DETAILS = "\n".join(
 MAX_TOOL_OUTPUT = 4000
 MAX_HISTORY = 12000
 IGNORED_PATH_NAMES = {".git", ".mini-coding-agent", "__pycache__", ".pytest_cache", ".ruff_cache", ".venv", "venv"}
+# Reply to a bare stop command (constitution, Article 1).
+STOPPED_MESSAGE = "<say>멈췄습니다. 다음 지시를 기다리겠습니다.</say>\n멈췄습니다. 다음 지시를 기다리겠습니다."
+
 # Default local model: Qwen4-35B-A3B (MoE, ~3B active params) served by Ollama.
 DEFAULT_OLLAMA_MODEL = "qwen4:35b-a3b"
 
@@ -403,6 +408,7 @@ class MiniAgent:
         ])
         sections = [
             "You are Mini-Coding-Agent, a small local coding agent running through Ollama.",
+            constitution_text(),
             "Rules:\n" + rules,
         ]
         if self.voice_mode:
@@ -506,6 +512,10 @@ class MiniAgent:
             pass
 
     def ask(self, user_message):
+        # Constitution, Article 1: a bare stop command stops; nothing is sent to
+        # the model and the agent waits for the next instruction.
+        if is_stop_command(user_message):
+            return STOPPED_MESSAGE
         memory = self.session["memory"]
         if not memory["task"]:
             memory["task"] = clip(user_message.strip(), 300)
