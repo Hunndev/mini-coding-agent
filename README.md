@@ -88,6 +88,11 @@ integrations/weaid/run_weaid.sh     # start WeAid
   (typed or spoken) interrupts at once and never reaches the model; the
   assistant then waits for the next instruction.
   `apply_constitution.py` applies this to WEBIG.AI.
+- **Microphone guard:** `apply_mic_guard.py` makes WeAid open the microphone with
+  a 10 s deadline instead of freezing at startup, and tells the user when the
+  microphone delivers no signal at all (for example a Mac mini with only a
+  remote-desktop virtual device), pointing to the phone microphone in the
+  Remote Control dashboard, which is served over HTTPS so browsers allow it.
 - **Mac app:** `integrations/weaid/macos/build_macos.sh` builds a self-contained
   `WeAid.app` and `dist/WeAid-<version>-arm64.dmg` (Apple Silicon; Python and all
   libraries inside, about 480 MB). The Qwen4 model is not included: the app asks

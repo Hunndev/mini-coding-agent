@@ -32,7 +32,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     os_name = {"darwin": "mac", "windows": "windows"}.get(platform.system().lower(), "linux")
-    cm.update_config(os_system=os_name, local_only=True)
+    # dashboard_https: a browser only gives a page the microphone over HTTPS, and the
+    # dashboard's phone microphone is the way to talk to WeAid on a Mac with no mic.
+    cm.update_config(os_system=os_name, local_only=True, dashboard_https=True)
     cm.save_provider_config(LLM, {**registry.defaults(LLM), "catalog": "ollama",
                                   "base_url": args.base_url, "model": args.model,
                                   "max_tools": "14", "max_tool_chars": "12000"})

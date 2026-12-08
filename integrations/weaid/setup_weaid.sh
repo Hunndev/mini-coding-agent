@@ -13,6 +13,8 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 WEAID_DIR="${WEAID_DIR:-$HOME/Desktop/WEBIG.AI}"
 WEAID_REPO="${WEAID_REPO:-https://github.com/FatihMakes/Mark-LVIII.git}"
+# The patch scripts depend on this exact source; a newer one may not match.
+WEAID_COMMIT="${WEAID_COMMIT:-87ae1c6}"
 MODEL="${QWEN_MODEL:-qwen4:35b-a3b}"
 PYTHON="${WEAID_PYTHON:-}"
 VOICE="${WEAID_VOICE:-Yuna}"          # macOS voice for spoken answers
@@ -22,6 +24,7 @@ echo "==> WEBIG.AI: $WEAID_DIR"
 echo "    (based on Mark-LVIII by FatihMakes, CC BY-NC 4.0 — non-commercial use only)"
 if [ ! -d "$WEAID_DIR/.git" ]; then
   git clone "$WEAID_REPO" "$WEAID_DIR"
+  git -C "$WEAID_DIR" checkout -q "$WEAID_COMMIT"
 fi
 
 echo "==> Applying WEBIG.AI / WeAid names"
@@ -29,6 +32,9 @@ python3 "$REPO_ROOT/integrations/weaid/rebrand.py" "$WEAID_DIR"
 
 echo "==> Applying the assistant constitution (constitution.py)"
 python3 "$REPO_ROOT/integrations/weaid/apply_constitution.py" "$WEAID_DIR"
+
+echo "==> Applying the microphone guard"
+python3 "$REPO_ROOT/integrations/weaid/apply_mic_guard.py" "$WEAID_DIR"
 
 # WEBIG.AI supports Python 3.11–3.13.
 if [ -z "$PYTHON" ]; then

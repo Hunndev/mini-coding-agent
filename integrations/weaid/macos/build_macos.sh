@@ -40,9 +40,10 @@ git clone -q "$UPSTREAM_REPO" "$BUILD/src"
 git -C "$BUILD/src" checkout -q "$UPSTREAM_COMMIT"
 UPSTREAM_FULL="$(git -C "$BUILD/src" rev-parse HEAD)"
 
-echo "==> Rename to WEBIG.AI / WeAid, apply constitution"
+echo "==> Rename to WEBIG.AI / WeAid, apply constitution and microphone guard"
 python3 "$HERE/rebrand.py" "$BUILD/src"
 python3 "$HERE/apply_constitution.py" "$BUILD/src"
+python3 "$HERE/apply_mic_guard.py" "$BUILD/src"
 
 echo "==> App bundle"
 mkdir -p "$APP/Contents/MacOS" "$RES/payload/weaid" "$RES/payload/mini-coding-agent/integrations/weaid"
@@ -56,6 +57,7 @@ git -C "$BUILD/src" ls-files -z | rsync -a --from0 --files-from=- "$BUILD/src/" 
 cp "$BUILD/src/NOTICE-WEBIG.AI.md" "$RES/payload/weaid/"
 # Real copies instead of the dev symlinks.
 cp "$REPO_ROOT/constitution.py" "$RES/payload/weaid/core/weaid_constitution.py"
+cp "$HERE/weaid_mic_guard.py" "$RES/payload/weaid/core/weaid_mic_guard.py"
 cp "$HERE/coding_agent_bridge.py" "$RES/payload/weaid/plugins/coding_agent_bridge.py"
 
 # mini-coding-agent (Apache-2.0).
