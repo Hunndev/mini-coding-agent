@@ -58,6 +58,50 @@ pip install sounddevice numpy faster-whisper
 ```
 
 &nbsp;
+## WEBIG.AI (WeAid) integration
+
+WEBIG.AI is a full desktop voice assistant named **WeAid** (weather, web search,
+apps, windows, HUD). The integration runs it fully local on the same
+Qwen4-35B-A3B and hands coding requests about your workspace to
+mini-coding-agent through a WeAid plugin.
+
+```bash
+integrations/weaid/setup_weaid.sh   # clone to ~/Desktop/WEBIG.AI, rename, venv, plugin link, local settings
+integrations/weaid/run_weaid.sh     # start WeAid
+```
+
+- **Attribution and license.** WEBIG.AI is a modified version of
+  [Mark-LVIII](https://github.com/FatihMakes/Mark-LVIII) by FatihMakes, licensed
+  CC BY-NC 4.0 (non-commercial only). `rebrand.py` renames it
+  (Mark-LVIII → WEBIG.AI, JARVIS → WeAid, J.A.R.V.I.S → W.E.A.I.D), keeps the
+  original `LICENSE`, and writes `NOTICE-WEBIG.AI.md` noting the changes. It lives
+  in its own folder and is not part of this repository. Only the files in
+  `integrations/weaid/` live here, under this repo's license.
+- **Local pipeline:** Whisper (speech in) → `qwen4:35b-a3b` via Ollama → macOS
+  voice (speech out). No Gemini key is needed.
+- **Plugin `mini_coding_agent`:** "explain / find / fix / test ... in our project"
+  goes to mini-coding-agent. Read-only by default. If a request needs files written
+  or commands run, WeAid shows its on-screen confirmation before anything happens.
+- **Constitution:** both assistants follow the five articles in
+  [constitution.py](constitution.py). It is in their prompts, and Article 1 is
+  also enforced in code. An utterance that is only "멈춰", "스탑" or "stop"
+  (typed or spoken) interrupts at once and never reaches the model; the
+  assistant then waits for the next instruction.
+  `apply_constitution.py` applies this to WEBIG.AI.
+- **Mac app:** `integrations/weaid/macos/build_macos.sh` builds a self-contained
+  `WeAid.app` and `dist/WeAid-<version>-arm64.dmg` (Apple Silicon; Python and all
+  libraries inside, about 480 MB). The Qwen4 model is not included: the app asks
+  Ollama for it on first run. The build is ad-hoc signed only, so recipients must
+  right-click → Open the first time. Settings live in
+  `~/Library/Application Support/WeAid`, the log in `~/Library/Logs/WeAid.log`.
+  The DMG is CC BY-NC 4.0 material: non-commercial distribution only.
+- **Wake word:** still uses openWakeWord's `hey_jarvis` model, because no "WeAid"
+  model exists yet. Training a custom one is a separate step.
+- Settings (env vars): `MINI_CODING_AGENT_WORKSPACE` (default: this repo),
+  `MINI_CODING_AGENT_MODEL`, `MINI_CODING_AGENT_HOST`, `MINI_CODING_AGENT_LANG`.
+  Setup options: `WEAID_DIR`, `WEAID_VOICE` (default `Yuna`), `WEAID_STT_MODEL`.
+
+&nbsp;
 ## Model Providers
 
 Pick a backend with `--provider`. `ollama` runs fully local; every other

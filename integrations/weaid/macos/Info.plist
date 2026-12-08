@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>WeAid</string>
+    <key>CFBundleDisplayName</key>
+    <string>WeAid</string>
+    <key>CFBundleIdentifier</key>
+    <string>ai.webig.weaid</string>
+    <key>CFBundleExecutable</key>
+    <string>WeAid</string>
+    <key>CFBundleIconFile</key>
+    <string>weaid</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>__VERSION__</string>
+    <key>CFBundleVersion</key>
+    <string>__BUILD__</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>LSArchitecturePriority</key>
+    <array>
+        <string>arm64</string>
+    </array>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>WeAid가 음성 명령을 듣기 위해 마이크를 사용합니다. 음성은 이 Mac 안에서만 처리됩니다.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>WeAid의 카메라 기능(얼굴 잠금, 제스처 등)을 사용할 때 카메라에 접근합니다.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>WeAid가 요청에 따라 다른 앱과 창을 제어하기 위해 사용합니다.</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>WEBIG.AI is a modified version of Mark-LVIII by FatihMakes (CC BY-NC 4.0, non-commercial). mini-coding-agent: Apache-2.0.</string>
+</dict>
+</plist>
